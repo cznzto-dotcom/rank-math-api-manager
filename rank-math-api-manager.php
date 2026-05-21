@@ -302,7 +302,7 @@ class Rank_Math_API_Manager_Extended {
 	 * @return array
 	 */
 	private function get_valid_schema_types() {
-		return array( 'article', 'book', 'course', 'event', 'jobposting', 'music', 'product', 'recipe', 'restaurant', 'video', 'person', 'service', 'software', 'off' );
+		return array( 'article', 'book', 'course', 'event', 'jobposting', 'music', 'product', 'recipe', 'restaurant', 'video', 'person', 'service', 'software', 'faq', 'howto', 'off' );
 	}
 
 	/**
@@ -327,6 +327,8 @@ class Rank_Math_API_Manager_Extended {
 			'person'     => 'Person',
 			'service'    => 'Service',
 			'software'   => 'SoftwareApplication',
+		'faq'        => 'FAQPage',
+		'howto'      => 'HowTo',
 		);
 
 		return isset( $map[ $slug ] ) ? $map[ $slug ] : 'Article';
@@ -1434,6 +1436,78 @@ class Rank_Math_API_Manager_Extended {
 				'rank_math_schema_type'   => [ 'type' => 'string', 'sanitize_callback' => [ $this, 'sanitize_rank_math_schema_type' ] ],
 			],
 		] );
+
+		// GET schemas for a post.
+		register_rest_route( 'rank-math-api/v1', '/get-schemas', [
+			'methods'             => 'GET',
+			'callback'            => [ $this, 'get_schemas' ],
+			'permission_callback' => [ $this, 'check_update_permission' ],
+			'args'                => [
+				'post_id' => [
+					'type'              => 'integer',
+					'required'          => true,
+					'sanitize_callback' => 'absint',
+				],
+			],
+		] );
+
+		// Replace all schemas for a post.
+		register_rest_route( 'rank-math-api/v1', '/set-schemas', [
+			'methods'             => 'POST',
+			'callback'            => [ $this, 'set_schemas' ],
+			'permission_callback' => [ $this, 'check_update_permission' ],
+			'args'                => [
+				'post_id' => [
+					'type'              => 'integer',
+					'required'          => true,
+					'sanitize_callback' => 'absint',
+				],
+				'schemas' => [
+					'type'              => 'array',
+					'required'          => true,
+					'items'             => [ 'type' => 'string' ],
+					'sanitize_callback' => [ $this, 'sanitize_schema_type_array' ],
+				],
+			],
+		] );
+
+		// Add a single schema without removing existing ones.
+		register_rest_route( 'rank-math-api/v1', '/add-schema', [
+			'methods'             => 'POST',
+			'callback'            => [ $this, 'add_schema' ],
+			'permission_callback' => [ $this, 'check_update_permission' ],
+			'args'                => [
+				'post_id' => [
+					'type'              => 'integer',
+					'required'          => true,
+					'sanitize_callback' => 'absint',
+				],
+				'schema_type' => [
+					'type'              => 'string',
+					'required'          => true,
+					'sanitize_callback' => [ $this, 'sanitize_rank_math_schema_type' ],
+				],
+			],
+		] );
+
+		// Remove a single schema without touching others.
+		register_rest_route( 'rank-math-api/v1', '/remove-schema', [
+			'methods'             => 'POST',
+			'callback'            => [ $this, 'remove_schema' ],
+			'permission_callback' => [ $this, 'check_update_permission' ],
+			'args'                => [
+				'post_id' => [
+					'type'              => 'integer',
+					'required'          => true,
+					'sanitize_callback' => 'absint',
+				],
+				'schema_type' => [
+					'type'              => 'string',
+					'required'          => true,
+					'sanitize_callback' => [ $this, 'sanitize_rank_math_schema_type' ],
+				],
+			],
+		] );
 	}
 
 	/**
@@ -1544,7 +1618,57 @@ class Rank_Math_API_Manager_Extended {
 		// Clear existing schemas first.
 		$this->clear_schemas( $post_id );
 
-		// Build the minimal schema entry.
+		$entry = $this->build_schema_entry( $post_id, $type );
+		$added = add_post_meta( $post_id, 'rank_math_schema_' . $schema_org_type, $entry );
+		update_post_meta( $post_id, 'rank_math_rich_snippet', $type );
+
+		return $added ? 'updated' : 'failed';
+	}
+
+	/**
+	 * Sanitize an array of schema type slugs.
+	 *
+	 * @since 1.0.10
+	 * @param mixed $value Raw array of schema type slugs.
+	 * @return array
+	 */
+	public function sanitize_schema_type_array( $value ) {
+		if ( ! is_array( $value ) ) {
+			return array();
+		}
+
+		$valid_types   = $this->get_valid_schema_types();
+		$sanitized     = array();
+		$seen          = array();
+
+		foreach ( $value as $type ) {
+			if ( ! is_scalar( $type ) ) {
+				continue;
+			}
+			$type = strtolower( sanitize_text_field( (string) $type ) );
+
+			if ( 'off' === $type || ! in_array( $type, $valid_types, true ) || isset( $seen[ $type ] ) ) {
+				continue;
+			}
+
+			$seen[ $type ]  = true;
+			$sanitized[]    = $type;
+		}
+
+		return $sanitized;
+	}
+
+	/**
+	 * Build a minimal schema entry for a given type slug.
+	 *
+	 * @since 1.0.10
+	 * @param int    $post_id Post ID.
+	 * @param string $slug    Schema type slug.
+	 * @return array Schema entry data.
+	 */
+	private function build_schema_entry( $post_id, $slug ) {
+		$schema_org_type = $this->get_schema_org_type( $slug );
+
 		$schema = array(
 			'@type'    => $schema_org_type,
 			'metadata' => array(
@@ -1570,10 +1694,239 @@ class Rank_Math_API_Manager_Extended {
 		$schema = apply_filters( 'rank_math/schema/filter_data', $schema, null );
 		$schema = wp_kses_post_deep( $schema );
 
-		$added = add_post_meta( $post_id, 'rank_math_schema_' . $schema_org_type, $schema );
-		update_post_meta( $post_id, 'rank_math_rich_snippet', $type );
+		return $schema;
+	}
 
-		return $added ? 'updated' : 'failed';
+	/**
+	 * List all active schema entries for a post.
+	 *
+	 * @since 1.0.10
+	 * @param WP_REST_Request $request Request object.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function get_schemas( WP_REST_Request $request ) {
+		$post_id = absint( $request->get_param( 'post_id' ) );
+
+		if ( ! $post_id || ! $this->is_supported_post_target( $post_id ) ) {
+			return new WP_Error( 'invalid_post_id', 'A supported post or product ID is required', [ 'status' => 400 ] );
+		}
+
+		global $wpdb;
+
+		$rows = $wpdb->get_results( $wpdb->prepare(
+			"SELECT meta_id, meta_key, meta_value FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key LIKE %s ORDER BY meta_id ASC",
+			$post_id,
+			$wpdb->esc_like( 'rank_math_schema_' ) . '%'
+		) );
+
+		$schemas = array();
+		foreach ( $rows as $row ) {
+			$value = maybe_unserialize( $row->meta_value );
+			if ( empty( $value ) ) {
+				continue;
+			}
+			$schemas[] = array(
+				'meta_id'  => (int) $row->meta_id,
+				'meta_key' => $row->meta_key,
+				'data'     => $value,
+			);
+		}
+
+		return new WP_REST_Response( array(
+			'post_id' => $post_id,
+			'schemas' => $schemas,
+		), 200 );
+	}
+
+	/**
+	 * Replace all schemas for a post (full set operation).
+	 *
+	 * @since 1.0.10
+	 * @param WP_REST_Request $request Request object.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function set_schemas( WP_REST_Request $request ) {
+		$post_id = absint( $request->get_param( 'post_id' ) );
+		$schemas = $request->get_param( 'schemas' );
+
+		if ( ! $post_id || ! $this->is_supported_post_target( $post_id ) ) {
+			return new WP_Error( 'invalid_post_id', 'A supported post or product ID is required', [ 'status' => 400 ] );
+		}
+
+		if ( ! is_array( $schemas ) ) {
+			return new WP_Error( 'invalid_schemas', 'schemas must be an array of type slugs', [ 'status' => 400 ] );
+		}
+
+		do_action( 'rank_math/pre_update_metadata', $post_id, get_post_type( $post_id ), get_post_field( 'post_content', $post_id ) );
+
+		// Clear existing.
+		$this->clear_schemas( $post_id );
+
+		if ( empty( $schemas ) ) {
+			// No schemas requested — turn schema off.
+			update_post_meta( $post_id, 'rank_math_rich_snippet', 'off' );
+			return new WP_REST_Response( array(
+				'post_id' => $post_id,
+				'schemas' => array(),
+				'status'  => 'off',
+			), 200 );
+		}
+
+		$added = array();
+		foreach ( $schemas as $slug ) {
+			$schema_org_type = $this->get_schema_org_type( $slug );
+			$entry           = $this->build_schema_entry( $post_id, $slug );
+
+			add_post_meta( $post_id, 'rank_math_schema_' . $schema_org_type, $entry );
+			$added[] = $slug;
+		}
+
+		// Set the primary snippet type to the first one.
+		if ( ! empty( $added ) ) {
+			update_post_meta( $post_id, 'rank_math_rich_snippet', $added[0] );
+		}
+
+		return new WP_REST_Response( array(
+			'post_id' => $post_id,
+			'schemas' => $added,
+		), 200 );
+	}
+
+	/**
+	 * Add a single schema to a post without removing existing ones.
+	 *
+	 * @since 1.0.10
+	 * @param WP_REST_Request $request Request object.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function add_schema( WP_REST_Request $request ) {
+		$post_id     = absint( $request->get_param( 'post_id' ) );
+		$schema_type = $request->get_param( 'schema_type' );
+
+		if ( ! $post_id || ! $this->is_supported_post_target( $post_id ) ) {
+			return new WP_Error( 'invalid_post_id', 'A supported post or product ID is required', [ 'status' => 400 ] );
+		}
+
+		if ( empty( $schema_type ) || 'off' === $schema_type ) {
+			return new WP_Error( 'invalid_schema_type', 'A valid schema type slug is required', [ 'status' => 400 ] );
+		}
+
+		$schema_org_type = $this->get_schema_org_type( $schema_type );
+
+		if ( metadata_exists( 'post', $post_id, 'rank_math_schema_' . $schema_org_type ) ) {
+			return new WP_REST_Response( array(
+				'post_id'    => $post_id,
+				'schema_type' => $schema_type,
+				'status'      => 'unchanged',
+			), 200 );
+		}
+
+		do_action( 'rank_math/pre_update_metadata', $post_id, get_post_type( $post_id ), get_post_field( 'post_content', $post_id ) );
+
+		$entry = $this->build_schema_entry( $post_id, $schema_type );
+		add_post_meta( $post_id, 'rank_math_schema_' . $schema_org_type, $entry );
+
+		// Set as primary if no primary is set.
+		$current_primary = get_post_meta( $post_id, 'rank_math_rich_snippet', true );
+		if ( empty( $current_primary ) || ! in_array( $current_primary, $this->get_valid_schema_types(), true ) ) {
+			update_post_meta( $post_id, 'rank_math_rich_snippet', $schema_type );
+		}
+
+		return new WP_REST_Response( array(
+			'post_id'    => $post_id,
+			'schema_type' => $schema_type,
+			'status'      => 'added',
+		), 200 );
+	}
+
+	/**
+	 * Remove a single schema from a post without affecting others.
+	 *
+	 * @since 1.0.10
+	 * @param WP_REST_Request $request Request object.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function remove_schema( WP_REST_Request $request ) {
+		$post_id     = absint( $request->get_param( 'post_id' ) );
+		$schema_type = $request->get_param( 'schema_type' );
+
+		if ( ! $post_id || ! $this->is_supported_post_target( $post_id ) ) {
+			return new WP_Error( 'invalid_post_id', 'A supported post or product ID is required', [ 'status' => 400 ] );
+		}
+
+		if ( empty( $schema_type ) || 'off' === $schema_type ) {
+			return new WP_Error( 'invalid_schema_type', 'A valid schema type slug is required', [ 'status' => 400 ] );
+		}
+
+		$schema_org_type = $this->get_schema_org_type( $schema_type );
+		$meta_key        = 'rank_math_schema_' . $schema_org_type;
+
+		if ( ! metadata_exists( 'post', $post_id, $meta_key ) ) {
+			return new WP_REST_Response( array(
+				'post_id'    => $post_id,
+				'schema_type' => $schema_type,
+				'status'      => 'not_found',
+			), 200 );
+		}
+
+		do_action( 'rank_math/pre_update_metadata', $post_id, get_post_type( $post_id ), get_post_field( 'post_content', $post_id ) );
+
+		delete_post_meta( $post_id, $meta_key );
+
+		// If the removed type was the primary, promote the next available schema.
+		$current_primary = get_post_meta( $post_id, 'rank_math_rich_snippet', true );
+		if ( $current_primary === $schema_type ) {
+			// Find remaining schemas.
+			global $wpdb;
+			$remaining = $wpdb->get_var( $wpdb->prepare(
+				"SELECT meta_key FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key LIKE %s ORDER BY meta_id ASC LIMIT 1",
+				$post_id,
+				$wpdb->esc_like( 'rank_math_schema_' ) . '%'
+			) );
+
+			if ( $remaining ) {
+				// Reverse-map meta_key to slug.
+				$reverse_map = array_flip( $this->get_schema_org_type_slug_map() );
+				$new_primary = isset( $reverse_map[ str_replace( 'rank_math_schema_', '', $remaining ) ] )
+					? $reverse_map[ str_replace( 'rank_math_schema_', '', $remaining ) ]
+					: 'article';
+				update_post_meta( $post_id, 'rank_math_rich_snippet', $new_primary );
+			} else {
+				update_post_meta( $post_id, 'rank_math_rich_snippet', 'off' );
+			}
+		}
+
+		return new WP_REST_Response( array(
+			'post_id'    => $post_id,
+			'schema_type' => $schema_type,
+			'status'      => 'removed',
+		), 200 );
+	}
+
+	/**
+	 * Get the Schema.org type → slug map for reverse lookups.
+	 *
+	 * @since 1.0.10
+	 * @return array Schema.org type => slug pairs.
+	 */
+	private function get_schema_org_type_slug_map() {
+		return array(
+			'Article'             => 'article',
+			'Book'                => 'book',
+			'Course'              => 'course',
+			'Event'               => 'event',
+			'JobPosting'          => 'jobposting',
+			'Music'               => 'music',
+			'Product'             => 'product',
+			'Recipe'              => 'recipe',
+			'Restaurant'          => 'restaurant',
+			'Video'               => 'video',
+			'Person'              => 'person',
+			'Service'             => 'service',
+			'SoftwareApplication' => 'software',
+			'FAQPage'             => 'faq',
+			'HowTo'               => 'howto',
+		);
 	}
 
 	/**
