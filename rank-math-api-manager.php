@@ -3,7 +3,7 @@
  * Plugin Name: Rank Math API Manager
  * Plugin URI: https://devora.no/plugins/rankmath-api-manager
  * Description: A WordPress extension that manages the update of Rank Math metadata (SEO Title, SEO Description, Canonical URL, Focus Keyword) via the REST API for WordPress posts and WooCommerce products.
- * Version: 1.0.9.1
+ * Version: 1.0.10
  * Author: Devora AS
  * Author URI: https://devora.no
  * License: GPL v3 or later
@@ -29,7 +29,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Define plugin constants
-define('RANK_MATH_API_VERSION', '1.0.9.1');
+define('RANK_MATH_API_VERSION', '1.0.10');
 define('RANK_MATH_API_PLUGIN_FILE', __FILE__);
 define('RANK_MATH_API_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('RANK_MATH_API_PLUGIN_URL', plugin_dir_url(__FILE__));
@@ -225,6 +225,11 @@ class Rank_Math_API_Manager_Extended {
 				'description'       => 'Focus Keyword',
 				'sanitize_callback' => array( $this, 'sanitize_rank_math_focus_keyword' ),
 			),
+			'rank_math_schema_type'   => array(
+				'description'       => 'Schema Type',
+				'sanitize_callback' => array( $this, 'sanitize_rank_math_schema_type' ),
+				'virtual'           => true,
+			),
 		);
 	}
 
@@ -288,6 +293,64 @@ class Rank_Math_API_Manager_Extended {
 		}
 
 		return sanitize_text_field( (string) $value );
+	}
+
+	/**
+	 * Get valid schema type slugs.
+	 *
+	 * @since 1.0.10
+	 * @return array
+	 */
+	private function get_valid_schema_types() {
+		return array( 'article', 'book', 'course', 'event', 'jobposting', 'music', 'product', 'recipe', 'restaurant', 'video', 'person', 'service', 'software', 'off' );
+	}
+
+	/**
+	 * Map schema type slug to Schema.org type name.
+	 *
+	 * @since 1.0.10
+	 * @param string $slug Schema type slug.
+	 * @return string Schema.org type.
+	 */
+	private function get_schema_org_type( $slug ) {
+		$map = array(
+			'article'    => 'Article',
+			'book'       => 'Book',
+			'course'     => 'Course',
+			'event'      => 'Event',
+			'jobposting' => 'JobPosting',
+			'music'      => 'Music',
+			'product'    => 'Product',
+			'recipe'     => 'Recipe',
+			'restaurant' => 'Restaurant',
+			'video'      => 'Video',
+			'person'     => 'Person',
+			'service'    => 'Service',
+			'software'   => 'SoftwareApplication',
+		);
+
+		return isset( $map[ $slug ] ) ? $map[ $slug ] : 'Article';
+	}
+
+	/**
+	 * Sanitize Rank Math schema type value.
+	 *
+	 * @since 1.0.10
+	 * @param mixed $value Raw field value.
+	 * @return string
+	 */
+	public function sanitize_rank_math_schema_type( $value ) {
+		if ( ! is_scalar( $value ) ) {
+			return '';
+		}
+
+		$value = sanitize_text_field( (string) $value );
+
+		if ( ! in_array( strtolower( $value ), $this->get_valid_schema_types(), true ) ) {
+			return '';
+		}
+
+		return strtolower( $value );
 	}
 
 	/**
@@ -1328,6 +1391,10 @@ class Rank_Math_API_Manager_Extended {
 	public function register_meta_fields() {
 		foreach ( $this->get_allowed_post_types() as $post_type ) {
 			foreach ( $this->get_supported_meta_fields() as $meta_key => $field_config ) {
+				if ( ! empty( $field_config['virtual'] ) ) {
+					continue;
+				}
+
 				$args = array(
 					'show_in_rest'       => true,
 					'single'             => true,
@@ -1364,6 +1431,7 @@ class Rank_Math_API_Manager_Extended {
 				'rank_math_description'   => [ 'type' => 'string', 'sanitize_callback' => [ $this, 'sanitize_rank_math_text_field' ] ],
 				'rank_math_canonical_url' => [ 'type' => 'string', 'sanitize_callback' => [ $this, 'sanitize_rank_math_canonical_url' ] ],
 				'rank_math_focus_keyword' => [ 'type' => 'string', 'sanitize_callback' => [ $this, 'sanitize_rank_math_focus_keyword' ] ],
+				'rank_math_schema_type'   => [ 'type' => 'string', 'sanitize_callback' => [ $this, 'sanitize_rank_math_schema_type' ] ],
 			],
 		] );
 	}
@@ -1391,6 +1459,14 @@ class Rank_Math_API_Manager_Extended {
 
 			if ( $value !== null ) {
 				$value = call_user_func( $field_config['sanitize_callback'], $value );
+
+				// Virtual fields use a custom handler instead of direct meta update.
+				if ( ! empty( $field_config['virtual'] ) ) {
+					$handler_result = $this->handle_schema_type_update( $post_id, $value );
+					$result[ $field ] = $handler_result;
+					continue;
+				}
+
 				$current_value = get_post_meta( $post_id, $field, true );
 
 				if ( (string) $current_value === (string) $value ) {
@@ -1408,6 +1484,96 @@ class Rank_Math_API_Manager_Extended {
 		}
 
 		return new WP_REST_Response( $result, 200 );
+	}
+
+	/**
+	 * Clear all Rank Math schema metadata for a post.
+	 *
+	 * @since 1.0.10
+	 * @param int $post_id Post ID.
+	 * @return int|false Number of rows affected or false on error.
+	 */
+	private function clear_schemas( $post_id ) {
+		global $wpdb;
+
+		return $wpdb->query( $wpdb->prepare(
+			"DELETE FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key LIKE %s",
+			$post_id,
+			$wpdb->esc_like( 'rank_math_schema_' ) . '%'
+		) );
+	}
+
+	/**
+	 * Handle schema type update for a post.
+	 *
+	 * Creates or removes Rank Math schema entries based on the requested type.
+	 *
+	 * @since 1.0.10
+	 * @param int    $post_id Post ID.
+	 * @param string $type    Schema type slug (e.g. 'article', 'product', 'off').
+	 * @return string 'updated', 'unchanged', or 'failed'.
+	 */
+	private function handle_schema_type_update( $post_id, $type ) {
+		$post = get_post( $post_id );
+
+		if ( ! $post ) {
+			return 'failed';
+		}
+
+		$current_type = get_post_meta( $post_id, 'rank_math_rich_snippet', true );
+
+		// Turning schema off.
+		if ( 'off' === $type ) {
+			if ( 'off' === $current_type ) {
+				return 'unchanged';
+			}
+
+			$cleared = $this->clear_schemas( $post_id );
+			update_post_meta( $post_id, 'rank_math_rich_snippet', 'off' );
+
+			return ( false !== $cleared ) ? 'updated' : 'failed';
+		}
+
+		// Check if already set to the same type.
+		$schema_org_type = $this->get_schema_org_type( $type );
+
+		if ( $type === $current_type && metadata_exists( 'post', $post_id, 'rank_math_schema_' . $schema_org_type ) ) {
+			return 'unchanged';
+		}
+
+		// Clear existing schemas first.
+		$this->clear_schemas( $post_id );
+
+		// Build the minimal schema entry.
+		$schema = array(
+			'@type'    => $schema_org_type,
+			'metadata' => array(
+				'title'       => $schema_org_type,
+				'type'        => 'template',
+				'shortcode'   => uniqid( 's-' ),
+				'isPrimary'   => true,
+			),
+		);
+
+		// Add article-type fields to match Rank Math's default behavior.
+		if ( in_array( $schema_org_type, array( 'Article', 'NewsArticle', 'BlogPosting' ), true ) ) {
+			$schema['headline']    = get_the_title( $post_id );
+			$schema['description'] = get_the_excerpt( $post_id ) ?: '';
+			$schema['keywords']    = '%keywords%';
+			$schema['author']      = array(
+				'@type' => 'Person',
+				'name'  => '%name%',
+			);
+		}
+
+		// Allow Rank Math filters to process the schema.
+		$schema = apply_filters( 'rank_math/schema/filter_data', $schema, null );
+		$schema = wp_kses_post_deep( $schema );
+
+		$added = add_post_meta( $post_id, 'rank_math_schema_' . $schema_org_type, $schema );
+		update_post_meta( $post_id, 'rank_math_rich_snippet', $type );
+
+		return $added ? 'updated' : 'failed';
 	}
 
 	/**
