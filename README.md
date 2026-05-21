@@ -10,7 +10,7 @@
 ## 📋 Overview
 
 **Plugin Name**: Rank Math API Manager  
-**Version**: 1.0.9.1  
+**Version**: 1.0.10  
 **Author**: [Devora AS](https://devora.no/)  
 **Description**: WordPress extension that exposes REST API endpoints to update [Rank Math](https://rankmath.com/) SEO metadata programmatically.
 
@@ -26,22 +26,49 @@ This extension enhances the WordPress REST API with custom endpoints that allow 
 - **SEO Description** (`rank_math_description`) - Meta description for search engines
 - **Canonical URL** (`rank_math_canonical_url`) - Canonical URL for duplicate content
 - **Focus Keyword** (`rank_math_focus_keyword`) - Primary keyword for the article
+- **Schema Type** (`rank_math_schema_type`) - Schema.org type for structured data
 
 ### 🌐 REST API Endpoints
 
 #### POST `/wp-json/rank-math-api/v1/update-meta`
 
-Updates Rank Math SEO metadata for a specific post or product.
+Updates Rank Math SEO metadata for a specific post or product. Also supports `rank_math_schema_type` for simple single-schema assignment.
 
-**Supported post types:** Only **posts** (`post`) and **products** (`product`, if WooCommerce is active). Page IDs are not accepted and will return a validation error.
+#### POST `/wp-json/rank-math-api/v1/set-schemas`
 
-**Parameters:**
+Replace all schema entries for a post at once. Accepts a JSON array of type slugs.
 
-- `post_id` (required) - ID of the post or product (must be a post or product, not a page)
-- `rank_math_title` (optional) - SEO title
-- `rank_math_description` (optional) - SEO description
-- `rank_math_canonical_url` (optional) - Canonical URL
-- `rank_math_focus_keyword` (optional) - Focus keyword
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `post_id` | integer | Yes | Post or product ID |
+| `schemas` | array | Yes | Array of schema type slugs, e.g. `["article", "faq"]`. Empty array `[]` turns schemas off |
+
+#### POST `/wp-json/rank-math-api/v1/add-schema`
+
+Add a single schema without removing existing ones.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `post_id` | integer | Yes | Post or product ID |
+| `schema_type` | string | Yes | Schema type slug, e.g. `faq` |
+
+#### POST `/wp-json/rank-math-api/v1/remove-schema`
+
+Remove a single schema without affecting others. Automatically promotes the next available schema as primary.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `post_id` | integer | Yes | Post or product ID |
+| `schema_type` | string | Yes | Schema type slug to remove |
+
+#### GET `/wp-json/rank-math-api/v1/get-schemas`
+
+List all active schema entries for a post with full metadata.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `post_id` | integer | Yes | Post or product ID (query param) |
+
 
 **Request Example:**
 

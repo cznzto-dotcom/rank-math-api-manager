@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.0.10] - 2026-05-21
+
+### Added
+
+- **Schema type support on `update-meta`**: new `rank_math_schema_type` field accepts a single type slug (`article`, `product`, `faq`, etc.) and creates a proper Rank Math schema entry with `@type`, `metadata`, `shortcode`, and article-type defaults.
+- **Multi-schema management endpoints**:
+  - `GET /get-schemas` — list all active schema entries for a post with full metadata.
+  - `POST /set-schemas` — replace all schemas at once (accepts a JSON array of type slugs). An empty array turns schemas off.
+  - `POST /add-schema` — add a single schema without removing existing ones. Automatically sets `rank_math_rich_snippet` if no primary exists.
+  - `POST /remove-schema` — remove a single schema; auto-promotes the next available schema as primary or marks schemas `off` when none remain.
+- **16 supported schema types**: `article`, `book`, `course`, `event`, `jobposting`, `music`, `product`, `recipe`, `restaurant`, `video`, `person`, `service`, `software`, `faq` (`FAQPage`), `howto` (`HowTo`), and `off`.
+- Shared `build_schema_entry()` helper that constructs a minimal Rank Math-compatible schema entry with `rank_math/schema/filter_data` filtering.
+- `sanitize_schema_type_array()` for `set-schemas` input validation (dedup, filter invalid, reject `off`).
+- `clear_schemas()` helper using `$wpdb` for bulk schema cleanup.
+
+### Changed
+
+- `handle_schema_type_update()` refactored to share `build_schema_entry()`.
+- `rank_math_schema_type` is a virtual field: it is not registered via `register_post_meta` and has a dedicated update handler.
+
 All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),

@@ -296,6 +296,203 @@ No metadata was updated:
 }
 ```
 
+### POST `/set-schemas`
+
+Replace all schema entries for a post at once. Clears existing schemas and creates new entries for each type in the array.
+
+#### URL
+
+```
+POST /wp-json/rank-math-api/v1/set-schemas
+```
+
+#### Headers
+
+| Header | Value | Required |
+|--------|-------|----------|
+| `Content-Type` | `application/json` | Yes |
+| `Authorization` | `Basic [base64-encoded-credentials]` | Yes |
+
+#### Parameters (JSON body)
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `post_id` | integer | Yes | ID of the post or product |
+| `schemas` | array | Yes | Array of schema type slugs, e.g. `["article", "faq"]`. Empty array turns schemas off. |
+
+#### Request Example
+
+```bash
+curl -X POST "https://your-site.com/wp-json/rank-math-api/v1/set-schemas" \
+  -H "Content-Type: application/json" \
+  --user "username:app_password" \
+  -d '{"post_id":14,"schemas":["article","faq"]}'
+```
+
+#### Response (200)
+
+```json
+{"post_id":14,"schemas":["article","faq"]}
+```
+
+Empty array to turn schemas off:
+```json
+{"post_id":14,"schemas":[],"status":"off"}
+```
+
+---
+
+### POST `/add-schema`
+
+Add a single schema to a post without removing existing ones.
+
+#### URL
+
+```
+POST /wp-json/rank-math-api/v1/add-schema
+```
+
+#### Parameters
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `post_id` | integer | Yes | ID of the post or product |
+| `schema_type` | string | Yes | Schema type slug, e.g. `faq` |
+
+#### Request Example
+
+```bash
+curl -X POST "https://your-site.com/wp-json/rank-math-api/v1/add-schema" \
+  --user "username:app_password" \
+  -d "post_id=14&schema_type=faq"
+```
+
+#### Response (200)
+
+```json
+{"post_id":14,"schema_type":"faq","status":"added"}
+```
+
+Already exists:
+```json
+{"post_id":14,"schema_type":"faq","status":"unchanged"}
+```
+
+---
+
+### POST `/remove-schema`
+
+Remove a single schema without affecting others. If the removed type was the primary (`rank_math_rich_snippet`), the next available schema is promoted; if none remain, schemas are marked `off`.
+
+#### URL
+
+```
+POST /wp-json/rank-math-api/v1/remove-schema
+```
+
+#### Parameters
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `post_id` | integer | Yes | ID of the post or product |
+| `schema_type` | string | Yes | Schema type slug to remove |
+
+#### Request Example
+
+```bash
+curl -X POST "https://your-site.com/wp-json/rank-math-api/v1/remove-schema" \
+  --user "username:app_password" \
+  -d "post_id=14&schema_type=faq"
+```
+
+#### Response (200)
+
+```json
+{"post_id":14,"schema_type":"faq","status":"removed"}
+```
+
+Not found:
+```json
+{"post_id":14,"schema_type":"faq","status":"not_found"}
+```
+
+---
+
+### GET `/get-schemas`
+
+List all active schema entries for a post with full metadata (`meta_id`, `meta_key`, `data`).
+
+#### URL
+
+```
+GET /wp-json/rank-math-api/v1/get-schemas?post_id=14
+```
+
+#### Parameters
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `post_id` | integer | Yes | ID of the post or product (query param) |
+
+#### Request Example
+
+```bash
+curl "https://your-site.com/wp-json/rank-math-api/v1/get-schemas?post_id=14" \
+  --user "username:app_password"
+```
+
+#### Response (200)
+
+```json
+{
+  "post_id": 14,
+  "schemas": [
+    {
+      "meta_id": 123,
+      "meta_key": "rank_math_schema_Article",
+      "data": {
+        "@type": "Article",
+        "metadata": {
+          "title": "Article",
+          "type": "template",
+          "shortcode": "s-abc123",
+          "isPrimary": true
+        },
+        "headline": "Post Title",
+        "description": "Post excerpt",
+        "keywords": "%keywords%",
+        "author": {"@type": "Person", "name": "%name%"}
+      }
+    }
+  ]
+}
+```
+
+---
+
+### Supported Schema Types
+
+| Slug | Schema.org Type |
+|------|----------------|
+| `article` | Article |
+| `book` | Book |
+| `course` | Course |
+| `event` | Event |
+| `jobposting` | JobPosting |
+| `music` | Music |
+| `product` | Product |
+| `recipe` | Recipe |
+| `restaurant` | Restaurant |
+| `video` | Video |
+| `person` | Person |
+| `service` | Service |
+| `software` | SoftwareApplication |
+| `faq` | FAQPage |
+| `howto` | HowTo |
+| `off` | Disable schemas |
+
+---
+
 ## 🔍 Field Reference
 
 ### Supported SEO Fields
@@ -306,6 +503,7 @@ No metadata was updated:
 | SEO Description | `rank_math_description`   | Meta description for search engines | 160 characters | `"Learn the best practices for optimizing your WordPress site for search engines"` |
 | Canonical URL   | `rank_math_canonical_url` | Canonical URL for duplicate content | Unlimited      | `"https://example.com/post-url"`                                                   |
 | Focus Keyword   | `rank_math_focus_keyword` | Primary keyword for the article     | Unlimited      | `"WordPress SEO optimization"`                                                     |
+| Schema Type     | `rank_math_rich_snippet`  | Selected Schema.org type            | N/A            | `"article"`, `"product"`, `"faq"`, `"off"`                                          |
 
 ### Post Types Support
 
