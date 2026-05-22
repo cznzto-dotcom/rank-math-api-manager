@@ -2,8 +2,8 @@
 /**
  * Plugin Name: Rank Math API Manager
  * Plugin URI: https://devora.no/plugins/rankmath-api-manager
- * Description: A WordPress extension that manages the update of Rank Math metadata (SEO Title, SEO Description, Canonical URL, Focus Keyword) via the REST API for WordPress posts and WooCommerce products.
- * Version: 1.0.10
+ * Description: A WordPress extension that manages the update of Rank Math metadata (SEO Title, SEO Description, Canonical URL, Focus Keywords, Schema Types) via the REST API for WordPress posts and WooCommerce products.
+ * Version: 1.0.11
  * Author: Devora AS
  * Author URI: https://devora.no
  * License: GPL v3 or later
@@ -29,7 +29,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Define plugin constants
-define('RANK_MATH_API_VERSION', '1.0.10');
+define('RANK_MATH_API_VERSION', '1.0.11');
 define('RANK_MATH_API_PLUGIN_FILE', __FILE__);
 define('RANK_MATH_API_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('RANK_MATH_API_PLUGIN_URL', plugin_dir_url(__FILE__));
@@ -221,9 +221,14 @@ class Rank_Math_API_Manager_Extended {
 				'description'       => 'Canonical URL',
 				'sanitize_callback' => array( $this, 'sanitize_rank_math_canonical_url' ),
 			),
-			'rank_math_focus_keyword' => array(
-				'description'       => 'Focus Keyword',
+			'rank_math_focus_keyword'  => array(
+				'description'       => 'Focus Keyword (string, comma-separated for multiple)',
 				'sanitize_callback' => array( $this, 'sanitize_rank_math_focus_keyword' ),
+			),
+			'rank_math_focus_keywords' => array(
+				'description'       => 'Focus Keywords (array of strings)',
+				'sanitize_callback' => array( $this, 'sanitize_rank_math_focus_keywords' ),
+				'virtual'           => true,
 			),
 			'rank_math_schema_type'   => array(
 				'description'       => 'Schema Type',
@@ -293,6 +298,100 @@ class Rank_Math_API_Manager_Extended {
 		}
 
 		return sanitize_text_field( (string) $value );
+	}
+
+	/**
+	 * Sanitize an array of focus keywords.
+	 *
+	 * @since 1.0.11
+	 * @param mixed $value Raw array of keyword strings.
+	 * @return array Sanitized keyword array (deduplicated, max 5).
+	 */
+	public function sanitize_rank_math_focus_keywords( $value ) {
+		if ( ! is_array( $value ) ) {
+			return array();
+		}
+
+		$max_keywords = apply_filters( 'rank_math_api/max_keywords', 5 );
+		$sanitized    = array();
+		$seen         = array();
+
+		foreach ( $value as $keyword ) {
+			if ( ! is_scalar( $keyword ) ) {
+				continue;
+			}
+
+			$kw = trim( sanitize_text_field( (string) $keyword ) );
+			$kw = trim( $kw, ',' );
+
+			if ( empty( $kw ) ) {
+				continue;
+			}
+
+			if ( isset( $seen[ mb_strtolower( $kw ) ] ) ) {
+				continue;
+			}
+
+			$seen[ mb_strtolower( $kw ) ] = true;
+			$sanitized[] = $kw;
+
+			if ( count( $sanitized ) >= $max_keywords ) {
+				break;
+			}
+		}
+
+		return $sanitized;
+	}
+
+	/**
+	 * Get focus keywords for a post as an array.
+	 *
+	 * @since 1.0.11
+	 * @param int $post_id Post ID.
+	 * @return array Array of keyword strings.
+	 */
+	private function get_focus_keywords( $post_id ) {
+		$raw = get_post_meta( $post_id, 'rank_math_focus_keyword', true );
+
+		if ( empty( $raw ) || ! is_string( $raw ) ) {
+			return array();
+		}
+
+		// Split by comma, trim each, discard empties.
+		$keywords = array_map( 'trim', explode( ',', $raw ) );
+		$keywords = array_filter( $keywords, function ( $kw ) {
+			return ! empty( $kw );
+		} );
+
+		return array_values( $keywords );
+	}
+
+	/**
+	 * Save focus keywords array to post meta.
+	 *
+	 * Joins with comma+space to match Rank Math's native format.
+	 *
+	 * @since 1.0.11
+	 * @param int   $post_id  Post ID.
+	 * @param array $keywords Sanitized keyword array.
+	 * @return string 'updated', 'unchanged', or 'failed'.
+	 */
+	private function save_focus_keywords( $post_id, $keywords ) {
+		if ( ! is_array( $keywords ) ) {
+			return 'failed';
+		}
+
+		// Build comma+space separated string (Rank Math's native format).
+		$new_value = implode( ', ', $keywords );
+		$current   = get_post_meta( $post_id, 'rank_math_focus_keyword', true );
+
+		if ( (string) $current === (string) $new_value ) {
+			return 'unchanged';
+		}
+
+		$result = update_post_meta( $post_id, 'rank_math_focus_keyword', $new_value );
+
+		return $result ? 'updated' : 'failed';
 	}
 
 	/**
@@ -1432,8 +1531,9 @@ class Rank_Math_API_Manager_Extended {
 				'rank_math_title'         => [ 'type' => 'string', 'sanitize_callback' => [ $this, 'sanitize_rank_math_text_field' ] ],
 				'rank_math_description'   => [ 'type' => 'string', 'sanitize_callback' => [ $this, 'sanitize_rank_math_text_field' ] ],
 				'rank_math_canonical_url' => [ 'type' => 'string', 'sanitize_callback' => [ $this, 'sanitize_rank_math_canonical_url' ] ],
-				'rank_math_focus_keyword' => [ 'type' => 'string', 'sanitize_callback' => [ $this, 'sanitize_rank_math_focus_keyword' ] ],
-				'rank_math_schema_type'   => [ 'type' => 'string', 'sanitize_callback' => [ $this, 'sanitize_rank_math_schema_type' ] ],
+				'rank_math_focus_keyword'  => [ 'type' => 'string', 'sanitize_callback' => [ $this, 'sanitize_rank_math_focus_keyword' ] ],
+				'rank_math_focus_keywords' => [ 'type' => 'array', 'items' => [ 'type' => 'string' ], 'sanitize_callback' => [ $this, 'sanitize_rank_math_focus_keywords' ] ],
+				'rank_math_schema_type'    => [ 'type' => 'string', 'sanitize_callback' => [ $this, 'sanitize_rank_math_schema_type' ] ],
 			],
 		] );
 
@@ -1508,6 +1608,84 @@ class Rank_Math_API_Manager_Extended {
 				],
 			],
 		] );
+
+		// GET focus keywords for a post.
+		register_rest_route( 'rank-math-api/v1', '/get-keywords', [
+			'methods'             => 'GET',
+			'callback'            => [ $this, 'get_keywords' ],
+			'permission_callback' => [ $this, 'check_update_permission' ],
+			'args'                => [
+				'post_id' => [
+					'type'              => 'integer',
+					'required'          => true,
+					'sanitize_callback' => 'absint',
+				],
+			],
+		] );
+
+		// Replace all focus keywords for a post.
+		register_rest_route( 'rank-math-api/v1', '/set-keywords', [
+			'methods'             => 'POST',
+			'callback'            => [ $this, 'set_keywords' ],
+			'permission_callback' => [ $this, 'check_update_permission' ],
+			'args'                => [
+				'post_id' => [
+					'type'              => 'integer',
+					'required'          => true,
+					'sanitize_callback' => 'absint',
+				],
+				'keywords' => [
+					'type'              => 'array',
+					'required'          => true,
+					'items'             => [ 'type' => 'string' ],
+					'sanitize_callback' => [ $this, 'sanitize_rank_math_focus_keywords' ],
+				],
+			],
+		] );
+
+		// Add a single keyword without removing existing ones.
+		register_rest_route( 'rank-math-api/v1', '/add-keyword', [
+			'methods'             => 'POST',
+			'callback'            => [ $this, 'add_keyword' ],
+			'permission_callback' => [ $this, 'check_update_permission' ],
+			'args'                => [
+				'post_id' => [
+					'type'              => 'integer',
+					'required'          => true,
+					'sanitize_callback' => 'absint',
+				],
+				'keyword' => [
+					'type'              => 'string',
+					'required'          => true,
+					'sanitize_callback' => function ( $value ) {
+						$kw = trim( sanitize_text_field( (string) $value ), ',' );
+						return ! empty( $kw ) ? $kw : '';
+					},
+				],
+			],
+		] );
+
+		// Remove a single keyword without touching others.
+		register_rest_route( 'rank-math-api/v1', '/remove-keyword', [
+			'methods'             => 'POST',
+			'callback'            => [ $this, 'remove_keyword' ],
+			'permission_callback' => [ $this, 'check_update_permission' ],
+			'args'                => [
+				'post_id' => [
+					'type'              => 'integer',
+					'required'          => true,
+					'sanitize_callback' => 'absint',
+				],
+				'keyword' => [
+					'type'              => 'string',
+					'required'          => true,
+					'sanitize_callback' => function ( $value ) {
+						$kw = trim( sanitize_text_field( (string) $value ), ',' );
+						return ! empty( $kw ) ? $kw : '';
+					},
+				],
+			],
+		] );
 	}
 
 	/**
@@ -1536,7 +1714,11 @@ class Rank_Math_API_Manager_Extended {
 
 				// Virtual fields use a custom handler instead of direct meta update.
 				if ( ! empty( $field_config['virtual'] ) ) {
-					$handler_result = $this->handle_schema_type_update( $post_id, $value );
+					if ( 'rank_math_focus_keywords' === $field ) {
+						$handler_result = $this->save_focus_keywords( $post_id, $value );
+					} else {
+						$handler_result = $this->handle_schema_type_update( $post_id, $value );
+					}
 					$result[ $field ] = $handler_result;
 					continue;
 				}
@@ -1927,6 +2109,164 @@ class Rank_Math_API_Manager_Extended {
 			'FAQPage'             => 'faq',
 			'HowTo'               => 'howto',
 		);
+	}
+
+	/**
+	 * List focus keywords for a post.
+	 *
+	 * @since 1.0.11
+	 * @param WP_REST_Request $request Request object.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function get_keywords( WP_REST_Request $request ) {
+		$post_id = absint( $request->get_param( 'post_id' ) );
+
+		if ( ! $post_id || ! $this->is_supported_post_target( $post_id ) ) {
+			return new WP_Error( 'invalid_post_id', 'A supported post or product ID is required', [ 'status' => 400 ] );
+		}
+
+		$keywords = $this->get_focus_keywords( $post_id );
+
+		return new WP_REST_Response( array(
+			'post_id'  => $post_id,
+			'keywords' => $keywords,
+			'count'    => count( $keywords ),
+		), 200 );
+	}
+
+	/**
+	 * Replace all focus keywords for a post.
+	 *
+	 * An empty array clears all keywords.
+	 *
+	 * @since 1.0.11
+	 * @param WP_REST_Request $request Request object.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function set_keywords( WP_REST_Request $request ) {
+		$post_id  = absint( $request->get_param( 'post_id' ) );
+		$keywords = $request->get_param( 'keywords' );
+
+		if ( ! $post_id || ! $this->is_supported_post_target( $post_id ) ) {
+			return new WP_Error( 'invalid_post_id', 'A supported post or product ID is required', [ 'status' => 400 ] );
+		}
+
+		if ( ! is_array( $keywords ) ) {
+			return new WP_Error( 'invalid_keywords', 'keywords must be an array of strings', [ 'status' => 400 ] );
+		}
+
+		do_action( 'rank_math/pre_update_metadata', $post_id, get_post_type( $post_id ), get_post_field( 'post_content', $post_id ) );
+
+		$status = $this->save_focus_keywords( $post_id, $keywords );
+
+		return new WP_REST_Response( array(
+			'post_id'  => $post_id,
+			'keywords' => $keywords,
+			'status'   => $status,
+		), 200 );
+	}
+
+	/**
+	 * Add a single focus keyword without removing existing ones.
+	 *
+	 * @since 1.0.11
+	 * @param WP_REST_Request $request Request object.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function add_keyword( WP_REST_Request $request ) {
+		$post_id = absint( $request->get_param( 'post_id' ) );
+		$keyword = $request->get_param( 'keyword' );
+
+		if ( ! $post_id || ! $this->is_supported_post_target( $post_id ) ) {
+			return new WP_Error( 'invalid_post_id', 'A supported post or product ID is required', [ 'status' => 400 ] );
+		}
+
+		if ( empty( $keyword ) ) {
+			return new WP_Error( 'invalid_keyword', 'A non-empty keyword string is required', [ 'status' => 400 ] );
+		}
+
+		$existing = $this->get_focus_keywords( $post_id );
+
+		// Dedup check (case-insensitive).
+		foreach ( $existing as $kw ) {
+			if ( mb_strtolower( $kw ) === mb_strtolower( $keyword ) ) {
+				return new WP_REST_Response( array(
+					'post_id'  => $post_id,
+					'keyword'  => $keyword,
+					'status'   => 'unchanged',
+					'keywords' => $existing,
+				), 200 );
+			}
+		}
+
+		$max_keywords = apply_filters( 'rank_math_api/max_keywords', 5 );
+		if ( count( $existing ) >= $max_keywords ) {
+			return new WP_Error( 'keyword_limit', sprintf( 'Maximum of %d keywords allowed', $max_keywords ), [ 'status' => 400 ] );
+		}
+
+		do_action( 'rank_math/pre_update_metadata', $post_id, get_post_type( $post_id ), get_post_field( 'post_content', $post_id ) );
+
+		$existing[] = $keyword;
+		$status     = $this->save_focus_keywords( $post_id, $existing );
+
+		return new WP_REST_Response( array(
+			'post_id'  => $post_id,
+			'keyword'  => $keyword,
+			'status'   => $status,
+			'keywords' => $this->get_focus_keywords( $post_id ),
+		), 200 );
+	}
+
+	/**
+	 * Remove a single focus keyword without affecting others.
+	 *
+	 * @since 1.0.11
+	 * @param WP_REST_Request $request Request object.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function remove_keyword( WP_REST_Request $request ) {
+		$post_id = absint( $request->get_param( 'post_id' ) );
+		$keyword = $request->get_param( 'keyword' );
+
+		if ( ! $post_id || ! $this->is_supported_post_target( $post_id ) ) {
+			return new WP_Error( 'invalid_post_id', 'A supported post or product ID is required', [ 'status' => 400 ] );
+		}
+
+		if ( empty( $keyword ) ) {
+			return new WP_Error( 'invalid_keyword', 'A non-empty keyword string is required', [ 'status' => 400 ] );
+		}
+
+		$existing = $this->get_focus_keywords( $post_id );
+
+		$found = false;
+		$kept  = array();
+		foreach ( $existing as $kw ) {
+			if ( mb_strtolower( $kw ) === mb_strtolower( $keyword ) ) {
+				$found = true;
+			} else {
+				$kept[] = $kw;
+			}
+		}
+
+		if ( ! $found ) {
+			return new WP_REST_Response( array(
+				'post_id'  => $post_id,
+				'keyword'  => $keyword,
+				'status'   => 'not_found',
+				'keywords' => $existing,
+			), 200 );
+		}
+
+		do_action( 'rank_math/pre_update_metadata', $post_id, get_post_type( $post_id ), get_post_field( 'post_content', $post_id ) );
+
+		$status = $this->save_focus_keywords( $post_id, $kept );
+
+		return new WP_REST_Response( array(
+			'post_id'  => $post_id,
+			'keyword'  => $keyword,
+			'status'   => $status,
+			'keywords' => $kept,
+		), 200 );
 	}
 
 	/**

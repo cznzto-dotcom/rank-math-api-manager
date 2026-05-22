@@ -493,6 +493,195 @@ curl "https://your-site.com/wp-json/rank-math-api/v1/get-schemas?post_id=14" \
 
 ---
 
+### POST `/set-keywords`
+
+Replace all focus keywords for a post at once. Clears existing keywords and sets the new array.
+
+#### URL
+
+```
+POST /wp-json/rank-math-api/v1/set-keywords
+```
+
+#### Headers
+
+| Header | Value | Required |
+|--------|-------|----------|
+| `Content-Type` | `application/json` | Yes |
+| `Authorization` | `Basic [base64-encoded-credentials]` | Yes |
+
+#### Parameters (JSON body)
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `post_id` | integer | Yes | ID of the post or product |
+| `keywords` | array | Yes | Array of keyword strings, e.g. `["fiber optic cable","ADSS cable","outdoor fiber"]`. Empty array clears all keywords. Max 5 (configurable via `rank_math_api/max_keywords` filter). |
+
+#### Request Examples
+
+```bash
+# Set multiple keywords via JSON
+curl -X POST "https://your-site.com/wp-json/rank-math-api/v1/set-keywords" \
+  -H "Content-Type: application/json" \
+  --user "username:app_password" \
+  -d '{"post_id":14,"keywords":["fiber optic cable","ADSS cable","outdoor fiber"]}'
+
+# Clear all keywords
+curl -X POST "https://your-site.com/wp-json/rank-math-api/v1/set-keywords" \
+  -H "Content-Type: application/json" \
+  --user "username:app_password" \
+  -d '{"post_id":14,"keywords":[]}'
+```
+
+#### Response (200)
+
+```json
+{"post_id":14,"keywords":["fiber optic cable","ADSS cable","outdoor fiber"],"status":"updated"}
+```
+
+---
+
+### POST `/add-keyword`
+
+Add a single focus keyword without removing existing ones. Case-insensitive duplicate detection.
+
+#### URL
+
+```
+POST /wp-json/rank-math-api/v1/add-keyword
+```
+
+#### Parameters
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `post_id` | integer | Yes | ID of the post or product |
+| `keyword` | string | Yes | Keyword string to add |
+
+#### Request Examples
+
+```bash
+# Form-encoded
+curl -X POST "https://your-site.com/wp-json/rank-math-api/v1/add-keyword" \
+  --user "username:app_password" \
+  -d "post_id=14&keyword=outdoor fiber"
+
+# JSON
+curl -X POST "https://your-site.com/wp-json/rank-math-api/v1/add-keyword" \
+  -H "Content-Type: application/json" \
+  --user "username:app_password" \
+  -d '{"post_id":14,"keyword":"outdoor fiber"}'
+```
+
+#### Response (200)
+
+```json
+{"post_id":14,"keyword":"outdoor fiber","status":"added","keywords":["fiber optic cable","ADSS cable","outdoor fiber"]}
+```
+
+Duplicate:
+```json
+{"post_id":14,"keyword":"outdoor fiber","status":"unchanged","keywords":["fiber optic cable","ADSS cable","outdoor fiber"]}
+```
+
+Limit reached (400):
+```json
+{"code":"keyword_limit","message":"Maximum of 5 keywords allowed","data":{"status":400}}
+```
+
+---
+
+### POST `/remove-keyword`
+
+Remove a single focus keyword without affecting others. Case-insensitive matching.
+
+#### URL
+
+```
+POST /wp-json/rank-math-api/v1/remove-keyword
+```
+
+#### Parameters
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `post_id` | integer | Yes | ID of the post or product |
+| `keyword` | string | Yes | Keyword string to remove |
+
+#### Request Example
+
+```bash
+curl -X POST "https://your-site.com/wp-json/rank-math-api/v1/remove-keyword" \
+  --user "username:app_password" \
+  -d "post_id=14&keyword=ADSS cable"
+```
+
+#### Response (200)
+
+```json
+{"post_id":14,"keyword":"ADSS cable","status":"updated","keywords":["fiber optic cable","outdoor fiber"]}
+```
+
+Not found:
+```json
+{"post_id":14,"keyword":"ADSS cable","status":"not_found","keywords":["fiber optic cable","outdoor fiber"]}
+```
+
+---
+
+### GET `/get-keywords`
+
+List all focus keywords for a post as a parsed array.
+
+#### URL
+
+```
+GET /wp-json/rank-math-api/v1/get-keywords?post_id=14
+```
+
+#### Parameters
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `post_id` | integer | Yes | ID of the post or product (query param) |
+
+#### Request Example
+
+```bash
+curl "https://your-site.com/wp-json/rank-math-api/v1/get-keywords?post_id=14" \
+  --user "username:app_password"
+```
+
+#### Response (200)
+
+```json
+{"post_id":14,"keywords":["fiber optic cable","ADSS cable","outdoor fiber"],"count":3}
+```
+
+No keywords set:
+```json
+{"post_id":14,"keywords":[],"count":0}
+```
+
+---
+
+### Multi-Keyword via `update-meta` (Array Form)
+
+The `/update-meta` endpoint accepts `rank_math_focus_keywords` as an array for bulk keyword replacement alongside other SEO fields.
+
+#### Request Example
+
+```bash
+curl -X POST "https://your-site.com/wp-json/rank-math-api/v1/update-meta" \
+  -H "Content-Type: application/json" \
+  --user "username:app_password" \
+  -d '{"post_id":14,"rank_math_title":"Fiber Optic Guide","rank_math_focus_keywords":["fiber optic","ADSS","outdoor cable"]}'
+```
+
+This replaces all keywords with the provided array. Use `rank_math_focus_keyword` (singular, string) for legacy comma-separated single-string input.
+
+---
+
 ## 🔍 Field Reference
 
 ### Supported SEO Fields
@@ -502,7 +691,8 @@ curl "https://your-site.com/wp-json/rank-math-api/v1/get-schemas?post_id=14" \
 | SEO Title       | `rank_math_title`         | Meta title for search engines       | 60 characters  | `"How to Optimize WordPress SEO"`                                                  |
 | SEO Description | `rank_math_description`   | Meta description for search engines | 160 characters | `"Learn the best practices for optimizing your WordPress site for search engines"` |
 | Canonical URL   | `rank_math_canonical_url` | Canonical URL for duplicate content | Unlimited      | `"https://example.com/post-url"`                                                   |
-| Focus Keyword   | `rank_math_focus_keyword` | Primary keyword for the article     | Unlimited      | `"WordPress SEO optimization"`                                                     |
+| Focus Keyword   | `rank_math_focus_keyword` | Comma-separated keyword string (legacy) | Unlimited | `"WordPress SEO optimization"`                                                  |
+| Focus Keywords  | `rank_math_focus_keywords` | Array of keywords (via `/update-meta`, `/set-keywords`). Max 5. | N/A | `["fiber optic","ADSS cable","outdoor fiber"]` |
 | Schema Type     | `rank_math_rich_snippet`  | Selected Schema.org type            | N/A            | `"article"`, `"product"`, `"faq"`, `"off"`                                          |
 
 ### Post Types Support

@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.0.11] - 2026-05-22
+
+### Added
+
+- **Multi-keyword support**: `rank_math_focus_keywords` (array) field added to `update-meta` endpoint for bulk keyword replacement alongside other SEO fields.
+- **Keyword management endpoints**:
+  - `GET /get-keywords` — list all focus keywords as a parsed array with count.
+  - `POST /set-keywords` — replace all keywords at once (accepts a JSON array). Empty array clears all keywords.
+  - `POST /add-keyword` — add a single keyword with case-insensitive duplicate detection. Max 5 keywords (filterable via `rank_math_api/max_keywords`).
+  - `POST /remove-keyword` — remove a single keyword with case-insensitive matching.
+- **Shared helpers**: `get_focus_keywords()`, `save_focus_keywords()`, `sanitize_rank_math_focus_keywords()` for consistent keyword parsing, sanitization, and storage.
+- Keywords stored in Rank Math's native comma+space format (`"keyword1, keyword2, keyword3"`) for full backward compatibility.
+
+### Changed
+
+- `sanitize_rank_math_focus_keyword` remains available for legacy comma-separated string input (singular, `rank_math_focus_keyword`).
+- Plugin description updated to reflect keyword + schema management capabilities.
+
 ## [1.0.10] - 2026-05-21
 
 ### Added

@@ -10,7 +10,7 @@
 ## 📋 Overview
 
 **Plugin Name**: Rank Math API Manager  
-**Version**: 1.0.10  
+**Version**: 1.0.11  
 **Author**: [Devora AS](https://devora.no/)  
 **Description**: WordPress extension that exposes REST API endpoints to update [Rank Math](https://rankmath.com/) SEO metadata programmatically.
 
@@ -25,7 +25,7 @@ This extension enhances the WordPress REST API with custom endpoints that allow 
 - **SEO Title** (`rank_math_title`) - Meta title for search engines
 - **SEO Description** (`rank_math_description`) - Meta description for search engines
 - **Canonical URL** (`rank_math_canonical_url`) - Canonical URL for duplicate content
-- **Focus Keyword** (`rank_math_focus_keyword`) - Primary keyword for the article
+- **Focus Keywords** (`rank_math_focus_keyword` / `rank_math_focus_keywords`) - Primary keywords (up to 5, array or comma-separated)
 - **Schema Type** (`rank_math_schema_type`) - Schema.org type for structured data
 
 ### 🌐 REST API Endpoints
@@ -64,6 +64,41 @@ Remove a single schema without affecting others. Automatically promotes the next
 #### GET `/wp-json/rank-math-api/v1/get-schemas`
 
 List all active schema entries for a post with full metadata.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `post_id` | integer | Yes | Post or product ID (query param) |
+
+#### POST `/wp-json/rank-math-api/v1/set-keywords`
+
+Replace all focus keywords at once. Accepts a JSON array of keyword strings.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `post_id` | integer | Yes | Post or product ID |
+| `keywords` | array | Yes | Array of keyword strings, e.g. `["fiber optic","ADSS cable"]`. Empty array `[]` clears all keywords |
+
+#### POST `/wp-json/rank-math-api/v1/add-keyword`
+
+Add a single keyword without removing existing ones. Case-insensitive dedup.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `post_id` | integer | Yes | Post or product ID |
+| `keyword` | string | Yes | Keyword string to add |
+
+#### POST `/wp-json/rank-math-api/v1/remove-keyword`
+
+Remove a single keyword without affecting others. Case-insensitive matching.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `post_id` | integer | Yes | Post or product ID |
+| `keyword` | string | Yes | Keyword string to remove |
+
+#### GET `/wp-json/rank-math-api/v1/get-keywords`
+
+List all focus keywords as a parsed array with count.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
