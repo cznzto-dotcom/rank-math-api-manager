@@ -1590,6 +1590,29 @@ class Rank_Math_API_Manager_Extended {
 			],
 		] );
 
+		// Update schema data for an existing schema entry.
+		register_rest_route( 'rank-math-api/v1', '/update-schema', [
+			'methods'             => 'POST',
+			'callback'            => [ $this, 'update_schema' ],
+			'permission_callback' => [ $this, 'check_update_permission' ],
+			'args'                => [
+				'post_id' => [
+					'type'              => 'integer',
+					'required'          => true,
+					'sanitize_callback' => 'absint',
+				],
+				'schema_type' => [
+					'type'              => 'string',
+					'required'          => true,
+					'sanitize_callback' => [ $this, 'sanitize_rank_math_schema_type' ],
+				],
+				'data' => [
+					'type'              => 'object',
+					'required'          => true,
+				],
+			],
+		] );
+
 		// Remove a single schema without touching others.
 		register_rest_route( 'rank-math-api/v1', '/remove-schema', [
 			'methods'             => 'POST',
@@ -1877,6 +1900,56 @@ class Rank_Math_API_Manager_Extended {
 		$schema = wp_kses_post_deep( $schema );
 
 		return $schema;
+	}
+
+	/**
+	 * Update data for an existing schema entry.
+	 *
+	 * @since 1.0.12
+	 * @param WP_REST_Request $request Request object.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function update_schema( WP_REST_Request $request ) {
+		$post_id     = absint( $request->get_param( 'post_id' ) );
+		$schema_type = $request->get_param( 'schema_type' );
+		$new_data    = $request->get_param( 'data' );
+
+		if ( ! $post_id || ! $this->is_supported_post_target( $post_id ) ) {
+			return new WP_Error( 'invalid_post_id', 'A supported post or product ID is required', [ 'status' => 400 ] );
+		}
+
+		if ( ! is_array( $new_data ) ) {
+			return new WP_Error( 'invalid_data', 'data must be a JSON object', [ 'status' => 400 ] );
+		}
+
+		$schema_org_type = $this->get_schema_org_type( $schema_type );
+		$meta_key        = 'rank_math_schema_' . $schema_org_type;
+
+		if ( ! metadata_exists( 'post', $post_id, $meta_key ) ) {
+			return new WP_Error( 'schema_not_found', 'No existing schema entry for type: ' . $schema_type, [ 'status' => 404 ] );
+		}
+
+		do_action( 'rank_math/pre_update_metadata', $post_id, get_post_type( $post_id ), get_post_field( 'post_content', $post_id ) );
+
+		// Merge new data into existing entry, preserving metadata.
+		$existing = get_post_meta( $post_id, $meta_key, true );
+		if ( ! is_array( $existing ) ) {
+			$existing = array();
+		}
+
+		$updated = array_merge( $existing, $new_data );
+		// Always preserve metadata.
+		if ( isset( $existing['metadata'] ) ) {
+			$updated['metadata'] = $existing['metadata'];
+		}
+
+		update_post_meta( $post_id, $meta_key, $updated );
+
+		return new WP_REST_Response( array(
+			'post_id'     => $post_id,
+			'schema_type' => $schema_type,
+			'status'      => 'updated',
+		), 200 );
 	}
 
 	/**
