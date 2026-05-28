@@ -3,7 +3,7 @@
  * Plugin Name: Rank Math API Manager
  * Plugin URI: https://devora.no/plugins/rankmath-api-manager
  * Description: A WordPress extension that manages the update of Rank Math metadata (SEO Title, SEO Description, Canonical URL, Focus Keywords, Schema Types) via the REST API for WordPress posts and WooCommerce products.
- * Version: 1.0.11
+ * Version: 1.0.12
  * Author: Devora AS
  * Author URI: https://devora.no
  * License: GPL v3 or later
