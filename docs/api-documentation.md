@@ -418,6 +418,68 @@ Not found:
 
 ---
 
+### POST `/update-schema`
+
+Update data for an existing schema entry. Primarily used to fill structured data like FAQPage `mainEntity` (Question/Answer pairs), but works with any schema type. Merges new data into the existing entry while preserving metadata.
+
+#### URL
+
+```
+POST /wp-json/rank-math-api/v1/update-schema
+```
+
+#### Parameters
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `post_id` | integer | Yes | ID of the post or product |
+| `schema_type` | string | Yes | Schema type slug (e.g., `faq`, `article`, `product`) |
+| `data` | object | Yes | JSON object to merge into the existing schema entry |
+
+#### Behavior
+
+- `data` is merged into the existing schema entry via `array_merge` — new keys override old ones
+- The existing `metadata` field is always preserved and cannot be overwritten
+- Returns 404 if no schema entry of that type exists (must be created first via `/set-schemas` or `/add-schema`)
+- Returns 400 if `data` is not a JSON object
+
+#### Request Example (FAQPage)
+
+```bash
+curl -X POST "https://your-site.com/wp-json/rank-math-api/v1/update-schema" \
+  -H "Content-Type: application/json" \
+  --user "username:app_password" \
+  -d '{
+    "post_id": 44745,
+    "schema_type": "faq",
+    "data": {
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Is the pole attachment fee a one-time cost or recurring?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Recurring — annual per-pole fees paid to the pole owner."
+          }
+        }
+      ]
+    }
+  }'
+```
+
+#### Response (200)
+
+```json
+{"post_id":44745,"schema_type":"faq","status":"updated"}
+```
+
+Schema type not found:
+```json
+{"code":"schema_not_found","message":"No existing schema entry for type: faq","data":{"status":404}}
+```
+
+---
+
 ### GET `/get-schemas`
 
 List all active schema entries for a post with full metadata (`meta_id`, `meta_key`, `data`).
