@@ -192,7 +192,7 @@ class Rank_Math_API_Manager_Extended {
 	 * @return array
 	 */
 	private function get_allowed_post_types() {
-		$post_types = array( 'post' );
+		$post_types = array( 'post', 'page' );
 
 		if ( class_exists( 'WooCommerce' ) ) {
 			$post_types[] = 'product';
